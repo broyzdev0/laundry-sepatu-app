@@ -144,7 +144,7 @@ laundry_mobile/
 
 Aplikasi ini dikembangkan sebagai bagian dari kegiatan pengabdian masyarakat program **S1 PJJ Informatika Universitas Telkom** (Kelas IF-48-03PJJ):
 
-* **Irfan Afandi** (103042400057) - *Ketua / Backend & Data Logic*
+* **Irfan Afandi**  - *Ketua / Backend & Data Logic*
 * **Gibran Elmora** - *Quality Assurance (QA) & Tester*
 * **Adryan** - *Integration & Build Developer*
 * **Angga Nur Gunawan** - *Frontend Developer (Flutter UI/UX)*
