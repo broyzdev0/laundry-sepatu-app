@@ -180,17 +180,21 @@ class _BerandaViewState extends State<BerandaView> {
     });
   }
 
-  Future<void> _handleLogout(BuildContext context) async {
+ Future<void> _handleLogout(BuildContext context) async {
+  try {
     await Supabase.instance.client.auth.signOut();
-
     if (!context.mounted) return;
 
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (context) => const LoginView()),
-      (route) => false,
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (context) => const LoginView()), 
+      (route) => false, 
+    );
+  } catch (e) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Gagal logout: $e'), backgroundColor: Colors.red),
     );
   }
+}
 
   void _showProfileMenu(BuildContext context) {
     final user = Supabase.instance.client.auth.currentUser;
@@ -242,21 +246,21 @@ class _BerandaViewState extends State<BerandaView> {
               ),
               const SizedBox(height: 24),
               SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.pop(context);
-                    _handleLogout(context);
-                  },
-                  icon: const Icon(Icons.logout, color: AppColors.dangerRed),
-                  label: const Text('Logout', style: TextStyle(color: AppColors.dangerRed, fontWeight: FontWeight.bold)),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: AppColors.dangerRed),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                ),
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () async {
+            
+                await _handleLogout(context);
+              },
+              icon: const Icon(Icons.logout, color: AppColors.dangerRed),
+              label: const Text('Logout', style: TextStyle(color: AppColors.dangerRed, fontWeight: FontWeight.bold)),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: AppColors.dangerRed),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                padding: const EdgeInsets.symmetric(vertical: 12),
               ),
+            ),
+          )
             ],
           ),
         );

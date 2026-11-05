@@ -45,7 +45,7 @@ class _CatatViewState extends State<CatatView> {
     setState(() => _isLoading = true);
 
     try {
-      await _supabaseService.tambahTransaksi(
+      final futureTransaksi = _supabaseService.tambahTransaksi(
         jenis: _jenisTransaksi,
         jumlah: jumlah,
         keterangan: keterangan,
@@ -54,18 +54,31 @@ class _CatatViewState extends State<CatatView> {
         tanggal: _tanggalDipilih, 
       );
 
+      Future<dynamic>? futureStatus;
       if (_jenisTransaksi == 'Masuk') {
         final parts = keterangan.split('-');
         final jenisSepatu = parts.isNotEmpty ? parts[0].trim() : keterangan;
         final namaCustomer = parts.length > 1 ? parts[1].trim() : 'Customer';
 
-        await Supabase.instance.client.from('sepatu_status').insert({
+        futureStatus = Supabase.instance.client.from('sepatu_status').insert({
           'nama_customer': namaCustomer,
           'jenis_sepatu': jenisSepatu,
           'metode_cuci': _metodeCuci,
           'status': 'Masuk',
           'tanggal': _tanggalDipilih.toIso8601String(),
         });
+      }
+
+      if (futureStatus != null) {
+        await Future.wait([futureTransaksi, futureStatus]).timeout(
+          const Duration(seconds: 20),
+          onTimeout: () => throw 'Koneksi lambat (Timeout). Silakan periksa jaringan internet.',
+        );
+      } else {
+        await futureTransaksi.timeout(
+          const Duration(seconds: 20),
+          onTimeout: () => throw 'Koneksi lambat (Timeout). Silakan periksa jaringan internet.',
+        );
       }
 
       if (!mounted) return;
