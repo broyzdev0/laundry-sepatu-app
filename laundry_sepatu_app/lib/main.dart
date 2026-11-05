@@ -5,8 +5,6 @@ import 'views/startup_view.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Inisialisasi Supabase (URL dasar saja tanpa /rest/v1/)
   await Supabase.initialize(
     url: 'https://pvbqnanubxxtordovpvo.supabase.co',
     anonKey: 'sb_publishable_PpGWKCn5n5O4J4DUUDQ9mA_N7G1eq_v',

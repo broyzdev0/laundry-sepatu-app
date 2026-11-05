@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../constants/app_colors.dart';
 import '../services/supabase_service.dart';
 
@@ -12,209 +13,284 @@ class CatatView extends StatefulWidget {
 
 class _CatatViewState extends State<CatatView> {
   final SupabaseService _supabaseService = SupabaseService();
+
+  String _jenisTransaksi = 'Masuk'; 
   final TextEditingController _nominalController = TextEditingController();
   final TextEditingController _keteranganController = TextEditingController();
-  final TextEditingController _jumlahBarangController = TextEditingController(text: '1'); // Controller jumlah barang keluar
-
-  int _selectedTab = 0; // 0: Uang masuk, 1: Uang keluar
-  String _metodeCuci = 'Fast Clean';
-  String _metodeBayar = 'Tunai'; // Default Tunai agar aman untuk semua
-  bool _isLoading = false;
   
-  // Variabel untuk menyimpan tanggal yang dipilih (default hari ini)
-  DateTime _selectedDate = DateTime.now();
+  String _metodeCuci = 'Fast Clean'; 
+  String _metodeBayar = 'Tunai'; 
+  DateTime _tanggalDipilih = DateTime.now();
 
-  // Fungsi untuk memunculkan dialog Kalender
-  Future<void> _selectDate(BuildContext context) async {
-    final DateTime? picked = await showDatePicker(
-      context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2030),
-    );
-    if (picked != null && picked != _selectedDate) {
-      setState(() {
-        _selectedDate = picked;
-      });
-    }
-  }
-
+  bool _isLoading = false;
   Future<void> _simpanData({bool kirimWa = false}) async {
-    if (_nominalController.text.isEmpty || _keteranganController.text.isEmpty) {
+    final nominalStr = _nominalController.text.trim();
+    final keterangan = _keteranganController.text.trim();
+
+    if (nominalStr.isEmpty || keterangan.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Nominal dan keterangan harus diisi!')),
+        const SnackBar(content: Text('Nominal dan Keterangan tidak boleh kosong!'), backgroundColor: Colors.red),
+      );
+      return;
+    }
+
+    final double? jumlah = double.tryParse(nominalStr.replaceAll(RegExp(r'[^0-9]'), ''));
+    if (jumlah == null || jumlah <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nominal angka tidak valid!'), backgroundColor: Colors.red),
       );
       return;
     }
 
     setState(() => _isLoading = true);
+
     try {
-      // Membersihkan format titik (misal "5.000" menjadi "5000")
-      String cleanNominal = _nominalController.text.replaceAll('.', '').replaceAll(',', '');
-      double jumlah = double.parse(cleanNominal);
-      String jenis = _selectedTab == 0 ? 'Masuk' : 'Keluar';
-
-      String finalKeterangan = _keteranganController.text;
-      if (_selectedTab == 1) {
-        int jml = int.tryParse(_jumlahBarangController.text) ?? 1;
-        finalKeterangan = "${_keteranganController.text} ($jml unit)";
-      }
-
-      // 1. Simpan Transaksi Keuangan ke Supabase (Berlaku untuk Masuk & Keluar dengan Metode Bayar)
       await _supabaseService.tambahTransaksi(
-        jenis: jenis,
-        kategori: _selectedTab == 0 ? _metodeCuci : 'Operasional',
+        jenis: _jenisTransaksi,
         jumlah: jumlah,
+        keterangan: keterangan,
+        kategori: _jenisTransaksi == 'Masuk' ? _metodeCuci : 'Operasional',
         metodeBayar: _metodeBayar,
-        keterangan: finalKeterangan,
-        tanggal: DateTime.now(),
+        tanggal: _tanggalDipilih, 
       );
 
-      // 2. JIKA UANG KELUAR: Otomatis tambah stok alat berdasarkan input jumlah barang
-      if (_selectedTab == 1) {
-        int jmlTambah = int.tryParse(_jumlahBarangController.text) ?? 1;
-        await _supabaseService.tambahStokAlat(_keteranganController.text, jmlTambah);
+      if (_jenisTransaksi == 'Masuk') {
+        final parts = keterangan.split('-');
+        final jenisSepatu = parts.isNotEmpty ? parts[0].trim() : keterangan;
+        final namaCustomer = parts.length > 1 ? parts[1].trim() : 'Customer';
+
+        await Supabase.instance.client.from('sepatu_status').insert({
+          'nama_customer': namaCustomer,
+          'jenis_sepatu': jenisSepatu,
+          'metode_cuci': _metodeCuci,
+          'status': 'Masuk',
+          'tanggal': _tanggalDipilih.toIso8601String(),
+        });
       }
 
-      if (kirimWa && _selectedTab == 0) {
-        final whatsappUrl = Uri.parse(
-          "https://wa.me/?text=Halo,%20terima%20kasih%20telah%20mencuci%20sepatu%20di%20Clean%20%26%20Care.%0ANota:%20${_keteranganController.text}%0ANominal:%20Rp%20${_nominalController.text}",
+      if (!mounted) return;
+
+      if (kirimWa && _jenisTransaksi == 'Masuk') {
+        setState(() => _isLoading = false);
+        _showWaDialog(keterangan, jumlah);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Transaksi & Status Sepatu berhasil dicatat!'), backgroundColor: Colors.green),
         );
-        if (await canLaunchUrl(whatsappUrl)) {
-          await launchUrl(whatsappUrl, mode: LaunchMode.externalApplication);
-        }
+        _resetForm();
       }
-
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Transaksi & Pembaruan Stok Berhasil!')),
+        SnackBar(content: Text('Gagal menyimpan: $e'), backgroundColor: Colors.red),
       );
+    }
+  }
+  void _showWaDialog(String keterangan, double jumlah) {
+    final TextEditingController waController = TextEditingController();
+    final TextEditingController estimasiController = TextEditingController(text: '2 Hari (Selesai tepat waktu)');
 
-      _nominalController.clear();
-      _keteranganController.clear();
-      _jumlahBarangController.text = '1';
-      setState(() {
-        _selectedDate = DateTime.now();
-      });
+    showDialog(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Kirim Nota WhatsApp', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Masukkan nomor WhatsApp customer untuk mengirimkan nota digital.', style: TextStyle(fontSize: 13, color: Colors.grey)),
+              const SizedBox(height: 16),
+              TextField(
+                controller: waController,
+                keyboardType: TextInputType.phone,
+                decoration: InputDecoration(
+                  labelText: 'Nomor WhatsApp (Contoh: 0812345...)',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  prefixIcon: const Icon(Icons.phone),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: estimasiController,
+                decoration: InputDecoration(
+                  labelText: 'Estimasi Selesai',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  prefixIcon: const Icon(Icons.timer_outlined),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+                _resetForm();
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Transaksi tersimpan!')));
+              },
+              child: const Text('Lewati', style: TextStyle(color: Colors.grey)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryBlue),
+              onPressed: () {
+                String noWa = waController.text.trim();
+                String estimasi = estimasiController.text.trim();
+
+                if (noWa.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nomor WA wajib diisi!')));
+                  return;
+                }
+
+                if (noWa.startsWith('0')) {
+                  noWa = '62${noWa.substring(1)}';
+                }
+
+                Navigator.pop(context);
+                _sendWhatsAppMessage(noWa, keterangan, jumlah, estimasi);
+              },
+              child: const Text('Kirim WhatsApp', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // Membuka WhatsApp dengan Pesan Nota Rapi
+  Future<void> _sendWhatsAppMessage(String phone, String keterangan, double jumlah, String estimasi) async {
+    final pesan = "Halo Kak! 👋\n\n"
+        "Terima kasih telah mempercayakan perawatan sepatunya di *SoleCare*.\n\n"
+        "📋 *NOTA TRANSAKSI*\n"
+        "• Layanan/Item: $keterangan\n"
+        "• Jenis Cuci: $_metodeCuci\n"
+        "• Metode Bayar: $_metodeBayar\n"
+        "• Total Harga: Rp ${jumlah.toInt()}\n"
+        "• Estimasi Selesai: $estimasi\n\n"
+        "Barang akan kami rawat dengan maksimal. Pesan ini dikirim otomatis via SoleCare Kas.";
+
+    final Uri url = Uri.parse("https://wa.me/$phone?text=${Uri.encodeComponent(pesan)}");
+
+    try {
+      if (await canLaunchUrl(url)) {
+        await launchUrl(url, mode: LaunchMode.externalApplication);
+      } else {
+        throw 'Tidak dapat membuka WhatsApp';
+      }
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal menyimpan: $e')),
+        SnackBar(content: Text('Gagal membuka WhatsApp: $e'), backgroundColor: Colors.red),
       );
     } finally {
-      setState(() => _isLoading = false);
+      _resetForm();
+    }
+  }
+
+  void _resetForm() {
+    _nominalController.clear();
+    _keteranganController.clear();
+    setState(() {
+      _isLoading = false;
+      _tanggalDipilih = DateTime.now();
+    });
+  }
+
+  Future<void> _pickDate() async {
+    final DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: _tanggalDipilih,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2030),
+    );
+    if (picked != null) {
+      setState(() => _tanggalDipilih = picked);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    String formattedDate = "${_selectedDate.day} ${_namaBulan(_selectedDate.month)} ${_selectedDate.year}";
-
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Catat transaksi', style: TextStyle(color: AppColors.darkText, fontSize: 16, fontWeight: FontWeight.bold)),
         backgroundColor: Colors.white,
         elevation: 0,
+        title: const Text('Catat Transaksi', style: TextStyle(color: AppColors.darkText, fontWeight: FontWeight.bold)),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Pilihan Tab Uang Masuk / Keluar
             Row(
               children: [
                 Expanded(
-                  child: GestureDetector(
-                    onTap: () => setState(() => _selectedTab = 0),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                        color: _selectedTab == 0 ? AppColors.lightBlueBg : Colors.grey[200],
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text('Uang masuk', style: TextStyle(color: _selectedTab == 0 ? AppColors.primaryBlue : AppColors.grayText, fontWeight: FontWeight.bold)),
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _jenisTransaksi == 'Masuk' ? AppColors.primaryBlue : Colors.grey.shade200,
+                      foregroundColor: _jenisTransaksi == 'Masuk' ? Colors.white : AppColors.darkText,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
+                    onPressed: () => setState(() => _jenisTransaksi = 'Masuk'),
+                    child: const Text('Uang masuk', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: GestureDetector(
-                    onTap: () => setState(() => _selectedTab = 1),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                        color: _selectedTab == 1 ? AppColors.lightBlueBg : Colors.grey[200],
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text('Uang keluar', style: TextStyle(color: _selectedTab == 1 ? AppColors.primaryBlue : AppColors.grayText, fontWeight: FontWeight.bold)),
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _jenisTransaksi == 'Keluar' ? AppColors.dangerRed : Colors.grey.shade200,
+                      foregroundColor: _jenisTransaksi == 'Keluar' ? Colors.white : AppColors.darkText,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
+                    onPressed: () => setState(() => _jenisTransaksi = 'Keluar'),
+                    child: const Text('Uang keluar', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 20),
-            
-            // Input Nominal
-            const Text('Nominal', style: TextStyle(fontSize: 12, color: AppColors.grayText)),
+
+            const Text('Nominal', style: TextStyle(fontSize: 12, color: AppColors.grayText, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             TextField(
               controller: _nominalController,
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
-                hintText: 'Rp 25.000',
+                hintText: 'Contoh: 50000',
+                prefixText: 'Rp ',
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
               ),
             ),
             const SizedBox(height: 16),
-            
-            // Input Keterangan
-            const Text('Keterangan', style: TextStyle(fontSize: 12, color: AppColors.grayText)),
+
+            const Text('Keterangan', style: TextStyle(fontSize: 12, color: AppColors.grayText, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             TextField(
               controller: _keteranganController,
               decoration: InputDecoration(
-                hintText: _selectedTab == 0 ? 'Sneakers Hitam - Panjul' : 'Beli Sabun Pembersih',
+                hintText: 'Contoh: Nike hitam - Angga',
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
               ),
             ),
             const SizedBox(height: 16),
 
-            // Form khusus Uang Keluar (Input Jumlah Barang yang dibeli agar stok bertambah akurat)
-            if (_selectedTab == 1) ...[
-              const Text('Jumlah Barang Dibeli (Opsional untuk stok)', style: TextStyle(fontSize: 12, color: AppColors.grayText)),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _jumlahBarangController,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  hintText: '1',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                ),
-              ),
-              const SizedBox(height: 16),
-            ],
-
-            // Form khusus Uang Masuk (Metode cuci)
-            if (_selectedTab == 0) ...[
-              const Text('Metode cuci', style: TextStyle(fontSize: 12, color: AppColors.grayText)),
+            if (_jenisTransaksi == 'Masuk') ...[
+              const Text('Metode cuci', style: TextStyle(fontSize: 12, color: AppColors.grayText, fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
               Row(
-                children: ['Fast Clean', 'Deep Clean'].map((method) {
-                  bool isSelected = _metodeCuci == method;
+                children: ['Fast Clean', 'Deep Clean'].map((metode) {
+                  bool isSelected = _metodeCuci == metode;
                   return Expanded(
                     child: Padding(
                       padding: const EdgeInsets.only(right: 8.0),
                       child: OutlinedButton(
-                        onPressed: () => setState(() => _metodeCuci = method),
                         style: OutlinedButton.styleFrom(
-                          side: BorderSide(color: isSelected ? AppColors.primaryBlue : Colors.grey[300]!),
+                          side: BorderSide(color: isSelected ? AppColors.primaryBlue : Colors.grey.shade300),
                           backgroundColor: isSelected ? AppColors.lightBlueBg : Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                         ),
-                        child: Text(method, style: TextStyle(color: isSelected ? AppColors.primaryBlue : AppColors.grayText)),
+                        onPressed: () => setState(() => _metodeCuci = metode),
+                        child: Text(metode, style: TextStyle(color: isSelected ? AppColors.primaryBlue : AppColors.darkText)),
                       ),
                     ),
                   );
@@ -223,22 +299,22 @@ class _CatatViewState extends State<CatatView> {
               const SizedBox(height: 16),
             ],
 
-            // Metode Bayar (Sekarang tampil untuk Uang Masuk maupun Uang Keluar)
-            const Text('Metode bayar', style: TextStyle(fontSize: 12, color: AppColors.grayText)),
+            const Text('Metode bayar', style: TextStyle(fontSize: 12, color: AppColors.grayText, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             Row(
-              children: ['Tunai', 'QRIS', 'Transfer'].map((pay) {
-                bool isSelected = _metodeBayar == pay;
+              children: ['Tunai', 'QRIS', 'Transfer'].map((metode) {
+                bool isSelected = _metodeBayar == metode;
                 return Expanded(
                   child: Padding(
                     padding: const EdgeInsets.only(right: 8.0),
                     child: OutlinedButton(
-                      onPressed: () => setState(() => _metodeBayar = pay),
                       style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: isSelected ? AppColors.primaryBlue : Colors.grey[300]!),
+                        side: BorderSide(color: isSelected ? AppColors.primaryBlue : Colors.grey.shade300),
                         backgroundColor: isSelected ? AppColors.lightBlueBg : Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       ),
-                      child: Text(pay, style: TextStyle(color: isSelected ? AppColors.primaryBlue : AppColors.grayText)),
+                      onPressed: () => setState(() => _metodeBayar = metode),
+                      child: Text(metode, style: TextStyle(color: isSelected ? AppColors.primaryBlue : AppColors.darkText)),
                     ),
                   ),
                 );
@@ -246,54 +322,56 @@ class _CatatViewState extends State<CatatView> {
             ),
             const SizedBox(height: 16),
 
-            // Bagian Tanggal
-            const Text('Tanggal', style: TextStyle(fontSize: 12, color: AppColors.grayText)),
+            const Text('Tanggal', style: TextStyle(fontSize: 12, color: AppColors.grayText, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             InkWell(
-              onTap: () => _selectDate(context),
-              child: InputDecorator(
-                decoration: InputDecoration(
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                  suffixIcon: const Icon(Icons.calendar_today, size: 18),
+              onTap: _pickDate,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.grey.shade400),
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                child: Text(formattedDate, style: const TextStyle(fontSize: 14, color: AppColors.darkText)),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('${_tanggalDipilih.day} ${_namaBulan(_tanggalDipilih.month)} ${_tanggalDipilih.year}'),
+                    const Icon(Icons.calendar_today, size: 18, color: AppColors.grayText),
+                  ],
+                ),
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 32),
 
-            // Tombol Aksi Simpan
             SizedBox(
               width: double.infinity,
+              height: 48,
               child: ElevatedButton(
-                onPressed: _isLoading ? null : () => _simpanData(kirimWa: false),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primaryBlue,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
-                child: _isLoading
+                onPressed: _isLoading ? null : () => _simpanData(kirimWa: false),
+                child: _isLoading 
                     ? const CircularProgressIndicator(color: Colors.white)
                     : const Text('Simpan', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
               ),
             ),
-            
-            // Tombol WhatsApp khusus Uang Masuk
-            if (_selectedTab == 0) ...[
-              const SizedBox(height: 12),
+            const SizedBox(height: 12),
+
+            if (_jenisTransaksi == 'Masuk')
               SizedBox(
                 width: double.infinity,
+                height: 48,
                 child: OutlinedButton(
-                  onPressed: _isLoading ? null : () => _simpanData(kirimWa: true),
                   style: OutlinedButton.styleFrom(
                     side: const BorderSide(color: AppColors.primaryBlue),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
+                  onPressed: _isLoading ? null : () => _simpanData(kirimWa: true),
                   child: const Text('Simpan & kirim nota via WhatsApp', style: TextStyle(color: AppColors.primaryBlue, fontWeight: FontWeight.bold)),
                 ),
               ),
-            ],
           ],
         ),
       ),

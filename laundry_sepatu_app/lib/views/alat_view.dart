@@ -34,7 +34,6 @@ class _AlatViewState extends State<AlatView> {
     }
   }
 
-  // Modal Tambah Alat
   void _showTambahModal() {
     final namaController = TextEditingController();
     final jumlahController = TextEditingController();
@@ -63,6 +62,7 @@ class _AlatViewState extends State<AlatView> {
                   satuan: 'unit',
                 );
                 if (!mounted) return;
+                // ignore: use_build_context_synchronously
                 Navigator.pop(context);
                 _loadStok();
               }
@@ -74,7 +74,7 @@ class _AlatViewState extends State<AlatView> {
     );
   }
 
-  // Modal Edit Stok & Hapus Barang
+
   void _showEditStokDialog(Map<String, dynamic> item) {
     final TextEditingController jumlahController = TextEditingController(
   text: ((item['jumlah'] as num?)?.toInt() ?? 0).toString(),
@@ -100,8 +100,10 @@ class _AlatViewState extends State<AlatView> {
             onPressed: () async {
               await _supabaseService.hapusStok(item['id'].toString());
               if (!mounted) return;
+              // ignore: use_build_context_synchronously
               Navigator.pop(context);
               _loadStok();
+              // ignore: use_build_context_synchronously
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(content: Text('Barang berhasil dihapus')),
               );
@@ -115,8 +117,10 @@ class _AlatViewState extends State<AlatView> {
               if (stokBaru != null) {
                 await _supabaseService.updateStokManual(item['id'].toString(), stokBaru);
                 if (!mounted) return;
+                // ignore: use_build_context_synchronously
                 Navigator.pop(context);
                 _loadStok();
+                // ignore: use_build_context_synchronously
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('Stok berhasil diperbarui!')),
                 );

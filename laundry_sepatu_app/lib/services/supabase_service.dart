@@ -3,13 +3,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class SupabaseService {
   final SupabaseClient _client = Supabase.instance.client;
 
-  // --- TABEL TRANSAKSI ---
 Future<List<dynamic>> getTransaksi() async {
   try {
     final response = await Supabase.instance.client
         .from('transaksi')
         .select()
-        .order('id', ascending: false); // <-- MEMAKSA URUTAN ID TERBESAR (TERBARU) DI ATAS
+        .order('id', ascending: false); 
     return response;
   } catch (e) {
     print('Gagal ambil data transaksi: $e');
@@ -32,7 +31,6 @@ Future<List<dynamic>> getTransaksi() async {
       'jumlah': jumlah,
       'metode_bayar': metodeBayar,
       'keterangan': keterangan,
-      // Mengirim format ISO lengkap beserta jamnya (misal: 2026-11-05T01:42:00.000)
       'tanggal': tanggal.toIso8601String(), 
     });
   } catch (e) {
@@ -41,7 +39,6 @@ Future<List<dynamic>> getTransaksi() async {
   }
 }
 
-  // --- TABEL STOK (ALAT & BAHAN) ---
   Future<List> getStok() async {
     final response = await _client.from('stok').select();
     return List.from(response);
@@ -61,7 +58,6 @@ Future<List<dynamic>> getTransaksi() async {
     });
   }
 
-  // --- TABEL PENGERJAAN (STATUS SEPATU) ---
   Future<List> getPengerjaan() async {
     final response = await _client.from('pengerjaan').select();
     return List.from(response);
@@ -73,7 +69,6 @@ Future<List<dynamic>> getTransaksi() async {
 
   Future<void> kurangiStokAlat(String namaAlat, int jumlahKurang) async {
   try {
-    // 1. Cari data alat berdasarkan nama (pencocokan fleksibel menggunakan ilike)
     final response = await Supabase.instance.client
         .from('stok')
         .select()
@@ -84,9 +79,7 @@ Future<List<dynamic>> getTransaksi() async {
       int stokSekarang = (response['jumlah'] as num).toInt();
       int stokBaru = stokSekarang - jumlahKurang;
 
-      if (stokBaru < 0) stokBaru = 0; // Mencegah nilai minus
-
-      // 2. Update jumlah stok baru ke tabel 'stok' di Supabase
+      if (stokBaru < 0) stokBaru = 0; 
       await Supabase.instance.client
           .from('stok')
           .update({'jumlah': stokBaru})
@@ -99,34 +92,26 @@ Future<List<dynamic>> getTransaksi() async {
 
 Future<void> tambahStokAlat(String keterangan, int jumlahTambah) async {
   try {
-    // Ambil seluruh data dari tabel stok
     final response = await Supabase.instance.client.from('stok').select();
     
     for (var item in response) {
-      // Sesuaikan dengan nama kolom di database Anda ('nama_barang' atau 'nama')
       String namaBarang = (item['nama_barang'] ?? item['nama'] ?? '').toString().toLowerCase();
       String ket = keterangan.toLowerCase();
-
-      // Jika keterangan mengandung nama barang, atau nama barang mengandung kata dari keterangan
       if (namaBarang.isNotEmpty && (ket.contains(namaBarang) || namaBarang.contains(ket))) {
         int stokSekarang = ((item['jumlah'] as num?)?.toInt() ?? 0);
         int stokBaru = stokSekarang + jumlahTambah;
-
-        // Update jumlah stok baru berdasarkan id item tersebut
         await Supabase.instance.client
             .from('stok')
             .update({'jumlah': stokBaru})
             .eq('id', item['id']);
             
-        break; // Berhenti setelah data yang cocok ditemukan dan di-update
+        break;
       }
     }
   } catch (e) {
     print('Gagal update stok otomatis: $e');
   }
 }
-
-// 1. Update stok manual (id menggunakan String)
 Future<void> updateStokManual(String idStok, int stokBaru) async {
   try {
     await Supabase.instance.client
@@ -138,7 +123,6 @@ Future<void> updateStokManual(String idStok, int stokBaru) async {
   }
 }
 
-// 2. Hapus barang dari daftar stok
 Future<void> hapusStok(String idStok) async {
   try {
     await Supabase.instance.client

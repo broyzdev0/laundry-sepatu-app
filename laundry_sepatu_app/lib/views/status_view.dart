@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../constants/app_colors.dart';
-import '../services/supabase_service.dart';
 
 class StatusView extends StatefulWidget {
   const StatusView({super.key});
@@ -9,199 +9,275 @@ class StatusView extends StatefulWidget {
   State<StatusView> createState() => _StatusViewState();
 }
 
-class _StatusViewState extends State<StatusView> {
-  final SupabaseService _supabaseService = SupabaseService();
-  int _statusTab = 0; // 0: Masuk, 1: Dicuci, 2: Selesai
-  List _pengerjaanList = [];
+class _StatusViewState extends State<StatusView> with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+  final SupabaseClient _supabase = Supabase.instance.client;
+
+  List _sepatuList = [];
   bool _isLoading = true;
+  String _searchQuery = '';
+  DateTime? _filterDate;
 
   @override
   void initState() {
     super.initState();
-    _loadPengerjaan();
+    _tabController = TabController(length: 3, vsync: this);
+    _loadStatusData();
   }
 
-  Future<void> _loadPengerjaan() async {
-    setState(() => _isLoading = true);
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  // Mengambil data dari tabel Supabase
+  Future<void> _loadStatusData() async {
     try {
-      final data = await _supabaseService.getPengerjaan();
+      setState(() => _isLoading = true);
+      final response = await _supabase
+          .from('sepatu_status')
+          .select()
+          .order('tanggal', ascending: false);
+
+      if (!mounted) return;
+
       setState(() {
-        _pengerjaanList = data;
+        _sepatuList = List.from(response);
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal memuat data status: $e'), backgroundColor: Colors.red),
+      );
     }
   }
 
-  Future<void> _ubahStatus(String id, String statusBaru) async {
+  Future<void> _updateStatus(int id, String statusBaru) async {
     try {
-      await _supabaseService.updateStatusPengerjaan(id, statusBaru);
-      _loadPengerjaan(); // Refresh data otomatis setelah diubah
+      await _supabase
+          .from('sepatu_status')
+          .update({'status': statusBaru})
+          .eq('id', id);
+
+      _loadStatusData(); 
+      
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Status berhasil diubah ke $statusBaru!')),
+        SnackBar(content: Text('Status berhasil diperbarui ke: $statusBaru'), backgroundColor: Colors.green),
       );
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal mengubah status: $e')),
+        SnackBar(content: Text('Gagal mengubah status: $e'), backgroundColor: Colors.red),
       );
+    }
+  }
+
+  List _filterDataByStatus(String status) {
+    return _sepatuList.where((item) {
+      final itemStatus = item['status'] ?? 'Masuk';
+      final matchStatus = itemStatus == status;
+
+      final searchLower = _searchQuery.toLowerCase();
+      final customer = (item['nama_customer'] ?? '').toString().toLowerCase();
+      final jenis = (item['jenis_sepatu'] ?? '').toString().toLowerCase();
+      final matchSearch = customer.contains(searchLower) || jenis.contains(searchLower);
+      bool matchDate = true;
+      if (_filterDate != null && item['tanggal'] != null) {
+        final itemDate = DateTime.parse(item['tanggal']).toLocal();
+        matchDate = itemDate.year == _filterDate!.year &&
+                    itemDate.month == _filterDate!.month &&
+                    itemDate.day == _filterDate!.day;
+      }
+
+      return matchStatus && matchSearch && matchDate;
+    }).toList();
+  }
+
+  Future<void> _pickFilterDate() async {
+    final DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: _filterDate ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2030),
+    );
+    if (picked != null) {
+      setState(() => _filterDate = picked);
+    }
+  }
+
+  String _formatTanggal(String? rawDate) {
+    if (rawDate == null || rawDate.isEmpty) return '-';
+    try {
+      DateTime dt = DateTime.parse(rawDate).toLocal();
+      const listBulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+      return '${dt.day} ${listBulan[dt.month - 1]}';
+    } catch (_) {
+      return rawDate;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    // Filter data berdasarkan tab aktif
-    String targetStatus = _statusTab == 0 ? 'Masuk' : (_statusTab == 1 ? 'Dicuci' : 'Selesai');
-    List filteredList = _pengerjaanList.where((item) {
-      return (item['status'] ?? 'Masuk') == targetStatus;
-    }).toList();
-
-    int countMasuk = _pengerjaanList.where((e) => (e['status'] ?? 'Masuk') == 'Masuk').length;
-    int countDicuci = _pengerjaanList.where((e) => e['status'] == 'Dicuci').length;
-    int countSelesai = _pengerjaanList.where((e) => e['status'] == 'Selesai').length;
+    int countMasuk = _filterDataByStatus('Masuk').length;
+    int countDicuci = _filterDataByStatus('Dicuci').length;
+    int countSelesai = _filterDataByStatus('Selesai').length;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Status sepatu', style: TextStyle(color: AppColors.darkText, fontSize: 16, fontWeight: FontWeight.bold)),
         backgroundColor: Colors.white,
         elevation: 0,
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          children: [
-            // Status Tabs Dinamis dengan Jumlah
-            Row(
-              children: [
-                _buildStatusTabButton('Masuk $countMasuk', 0),
-                const SizedBox(width: 8),
-                _buildStatusTabButton('Dicuci $countDicuci', 1),
-                const SizedBox(width: 8),
-                _buildStatusTabButton('Selesai $countSelesai', 2),
-              ],
-            ),
-            const SizedBox(height: 20),
-            
-            // List Data dari Supabase
-            Expanded(
-              child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : filteredList.isEmpty
-                      ? const Center(child: Text('Tidak ada data sepatu pada status ini.', style: TextStyle(color: AppColors.grayText)))
-                      : ListView.builder(
-                          itemCount: filteredList.length,
-                          itemBuilder: (context, index) {
-                            final item = filteredList[index];
-                            final id = item['id'].toString();
-                            final nama = item['nama_pelanggan'] ?? 'Pelanggan';
-                            final jenisSepatu = item['jenis_sepatu'] ?? 'Sepatu';
-                            final layanan = item['layanan'] ?? 'Deep Clean';
-                            final status = item['status'] ?? 'Masuk';
-
-                            Color badgeBg = Colors.orange[50]!;
-                            Color badgeColor = Colors.orange;
-                            String btnText = 'Proses Cuci';
-                            String nextStatus = 'Dicuci';
-
-                            if (status == 'Dicuci') {
-                              badgeBg = Colors.blue[50]!;
-                              badgeColor = AppColors.primaryBlue;
-                              btnText = 'Tandai selesai';
-                              nextStatus = 'Selesai';
-                            } else if (status == 'Selesai') {
-                              badgeBg = Colors.green[50]!;
-                              badgeColor = AppColors.successGreen;
-                              btnText = 'Selesai Cuci';
-                              nextStatus = 'Selesai';
-                            }
-
-                            return Container(
-                              margin: const EdgeInsets.only(bottom: 12),
-                              padding: const EdgeInsets.all(16),
-                              decoration: BoxDecoration(
-                                color: AppColors.cardBg,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: Colors.grey[200]!),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text('$jenisSepatu - $nama', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.darkText)),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                        decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(4)),
-                                        child: Text(status == 'Masuk' ? 'Belum Dicuci' : (status == 'Dicuci' ? 'Sedang dicuci' : 'Selesai Cuci'), 
-                                          style: TextStyle(color: badgeColor, fontSize: 11, fontWeight: FontWeight.bold)),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text('Layanan • $layanan', style: const TextStyle(color: AppColors.grayText, fontSize: 12)),
-                                  const SizedBox(height: 12),
-                                  if (status != 'Selesai')
-                                    SizedBox(
-                                      width: double.infinity,
-                                      child: OutlinedButton(
-                                        onPressed: () => _ubahStatus(id, nextStatus),
-                                        style: OutlinedButton.styleFrom(
-                                          side: BorderSide(color: badgeColor),
-                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                        ),
-                                        child: Text(btnText, style: TextStyle(color: badgeColor, fontWeight: FontWeight.bold, fontSize: 13)),
-                                      ),
-                                    )
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-            ),
-
-            // Tombol Reset Riwayat di Tab Selesai
-            if (_statusTab == 2) ...[
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () {
-                    // Aksi reset riwayat bisa dikosongkan atau dihapus dari database
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Fitur reset riwayat status ditekan')),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.dangerRed,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  child: const Text('Reset Riwayat Status', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                ),
-              ),
-            ],
+        title: const Text('Status Sepatu', style: TextStyle(color: AppColors.darkText, fontWeight: FontWeight.bold)),
+        bottom: TabBar(
+          controller: _tabController,
+          labelColor: AppColors.primaryBlue,
+          unselectedLabelColor: AppColors.grayText,
+          indicatorColor: AppColors.primaryBlue,
+          tabs: [
+            Tab(text: 'Masuk ($countMasuk)'),
+            Tab(text: 'Dicuci ($countDicuci)'),
+            Tab(text: 'Selesai ($countSelesai)'),
           ],
         ),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    onChanged: (val) => setState(() => _searchQuery = val),
+                    decoration: InputDecoration(
+                      hintText: 'Cari nama customer / sepatu...',
+                      prefixIcon: const Icon(Icons.search, size: 20),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  icon: Icon(Icons.filter_list, color: _filterDate != null ? AppColors.primaryBlue : AppColors.grayText),
+                  onPressed: _pickFilterDate,
+                  tooltip: 'Filter Tanggal',
+                ),
+                if (_filterDate != null)
+                  IconButton(
+                    icon: const Icon(Icons.clear, color: AppColors.dangerRed, size: 18),
+                    onPressed: () => setState(() => _filterDate = null),
+                    tooltip: 'Reset Filter',
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : TabBarView(
+                    controller: _tabController,
+                    children: [
+                      _buildStatusList('Masuk', 'Proses Cuci', 'Dicuci'),
+                      _buildStatusList('Dicuci', 'Tandai Selesai', 'Selesai'),
+                      _buildStatusList('Selesai', '', ''),
+                    ],
+                  ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildStatusTabButton(String title, int index) {
-    bool isSelected = _statusTab == index;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => _statusTab = index),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: isSelected ? AppColors.lightBlueBg : Colors.grey[200],
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: isSelected ? AppColors.primaryBlue : Colors.transparent),
-          ),
-          alignment: Alignment.center,
-          child: Text(title, style: TextStyle(color: isSelected ? AppColors.primaryBlue : AppColors.grayText, fontWeight: FontWeight.bold, fontSize: 13)),
-        ),
+  Widget _buildStatusList(String statusTab, String labelTombol, String targetStatus) {
+    final listData = _filterDataByStatus(statusTab);
+
+    if (listData.isEmpty) {
+      return const Center(
+        child: Text('Tidak ada antrean sepatu pada status ini.', style: TextStyle(color: AppColors.grayText)),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _loadStatusData,
+      child: ListView.builder(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: listData.length,
+        itemBuilder: (context, index) {
+          final item = listData[index];
+          final int id = item['id'];
+          final String customer = item['nama_customer'] ?? 'Tanpa Nama';
+          final String jenisSepatu = item['jenis_sepatu'] ?? '-';
+          final String metodeCuci = item['metode_cuci'] ?? 'Regular';
+          final String tanggal = _formatTanggal(item['tanggal']);
+
+          Color badgeColor = AppColors.primaryBlue;
+          if (statusTab == 'Masuk') badgeColor = Colors.orange;
+          if (statusTab == 'Dicuci') badgeColor = Colors.blue;
+          if (statusTab == 'Selesai') badgeColor = AppColors.successGreen;
+
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.cardBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade200),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '$jenisSepatu – $customer',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.darkText),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: badgeColor.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        statusTab == 'Masuk' ? 'Belum Dicuci' : (statusTab == 'Dicuci' ? 'Sedang Dicuci' : 'Selesai Cuci'),
+                        style: TextStyle(color: badgeColor, fontSize: 11, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Masuk $tanggal • $metodeCuci',
+                  style: const TextStyle(color: AppColors.grayText, fontSize: 12),
+                ),
+                
+                if (statusTab != 'Selesai') ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 38,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: AppColors.primaryBlue),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                      onPressed: () => _updateStatus(id, targetStatus),
+                      child: Text(
+                        labelTombol,
+                        style: const TextStyle(color: AppColors.primaryBlue, fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
       ),
     );
   }

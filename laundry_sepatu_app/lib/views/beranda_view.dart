@@ -1,6 +1,11 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:open_file/open_file.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../constants/app_colors.dart';
 import '../services/supabase_service.dart';
+import 'login_view.dart';
 
 class BerandaView extends StatefulWidget {
   const BerandaView({super.key});
@@ -42,12 +47,9 @@ class _BerandaViewState extends State<BerandaView> {
     }
   }
 
-  // Fungsi untuk memfilter dan mengurutkan transaksi dari yang terbaru
-// Fungsi filter & sorting mutlak berdasarkan DateTime (Anti Gagal / Anti Ngacak)
   void _applyFilter() {
     List filtered = List.from(_transaksiList);
 
-    // SORTING MUTLAK BERDASARKAN WAKTU/TANGGAL TERBARU
     filtered.sort((a, b) {
       String strA = (a['tanggal'] ?? '').toString();
       String strB = (b['tanggal'] ?? '').toString();
@@ -55,16 +57,13 @@ class _BerandaViewState extends State<BerandaView> {
       DateTime? dateA = DateTime.tryParse(strA);
       DateTime? dateB = DateTime.tryParse(strB);
 
-      // Jika gagal parse, fallback ke urutan teks terbalik
       if (dateA == null || dateB == null) {
         return strB.compareTo(strA);
       }
 
-      // Bandingkan: Tanggal yang paling besar/baru ditaruh di atas (descending)
       return dateB.compareTo(dateA);
     });
 
-    // Filter berdasarkan tanggal jika dipilih lewat ikon kalender
     if (_selectedFilterDate != null) {
       String formattedFilter = _selectedFilterDate!.toIso8601String().split('T')[0];
       filtered = filtered.where((item) {
@@ -92,8 +91,6 @@ class _BerandaViewState extends State<BerandaView> {
     });
   }
 
-  // Helper untuk menampilkan tanggal transaksi dengan aman
-  // Helper untuk memformat TANGGAL dan JAM secara kondisional
   String _formatWaktu(Map<String, dynamic> item) {
     String rawDate = (item['tanggal'] ?? '').toString();
     if (rawDate.isEmpty || rawDate == 'null') return '-';
@@ -105,18 +102,59 @@ class _BerandaViewState extends State<BerandaView> {
       String tgl = '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
       String jam = '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
       
-      // Cek apakah transaksi terjadi HARI INI
       bool isHariIni = dt.year == now.year && dt.month == now.month && dt.day == now.day;
 
-      // Jika hari ini DAN ada info jamnya, tampilkan Jam (misal: "13:46")
       if (isHariIni && (rawDate.contains('T') || rawDate.contains(':'))) {
-        return 'Hari ini, $jam'; // atau bisa langsung format '$jam' saja
+        return 'Hari ini, $jam';
       }
       
-      // Jika bukan hari ini, tampilkan tanggalnya saja (misal: "2026-11-04")
       return tgl;
     } catch (_) {
       return rawDate.split('T')[0];
+    }
+  }
+
+  // FUNGSI EXPORT EXCEL (CSV)
+  Future<void> _exportToExcel() async {
+    if (_filteredTransaksiList.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tidak ada data transaksi untuk diexport!')),
+      );
+      return;
+    }
+
+    try {
+      String csvData = "Tanggal,Keterangan,Jenis,Metode Bayar,Jumlah (Rp)\n";
+
+      // Isi Data Transaksi
+      for (var item in _filteredTransaksiList) {
+        String tanggal = (item['tanggal'] ?? '').toString().replaceAll(',', ' ');
+        String keterangan = (item['keterangan'] ?? '-').toString().replaceAll(',', ' ');
+        String jenis = (item['jenis'] ?? '-').toString();
+        String metode = (item['metode_bayar'] ?? item['kategori'] ?? 'Tunai').toString();
+        num jumlah = (item['jumlah'] as num?) ?? 0;
+
+        csvData += "$tanggal,$keterangan,$jenis,$metode,$jumlah\n";
+      }
+
+      final directory = await getApplicationDocumentsDirectory();
+      final path = "${directory.path}/Rekap_Kas_SoleCare_${DateTime.now().millisecondsSinceEpoch}.csv";
+      final file = File(path);
+
+      await file.writeAsString(csvData);
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Berhasil mengunduh rekap kas! Membuka file...')),
+      );
+
+      await OpenFile.open(path);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal membuat laporan: $e'), backgroundColor: Colors.red),
+      );
     }
   }
 
@@ -142,7 +180,22 @@ class _BerandaViewState extends State<BerandaView> {
     });
   }
 
+  Future<void> _handleLogout(BuildContext context) async {
+    await Supabase.instance.client.auth.signOut();
+
+    if (!context.mounted) return;
+
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (context) => const LoginView()),
+      (route) => false,
+    );
+  }
+
   void _showProfileMenu(BuildContext context) {
+    final user = Supabase.instance.client.auth.currentUser;
+    final String userEmail = user?.email ?? 'Staf Kasir';
+
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -157,26 +210,32 @@ class _BerandaViewState extends State<BerandaView> {
             children: [
               Row(
                 children: [
-                  CircleAvatar(
+                  const CircleAvatar(
                     radius: 28,
                     backgroundColor: AppColors.lightBlueBg,
-                    child: const Icon(Icons.person, color: AppColors.primaryBlue, size: 32),
+                    child: Icon(Icons.person, color: AppColors.primaryBlue, size: 32),
                   ),
                   const SizedBox(width: 16),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
-                      Text('Arrifan', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.darkText)),
-                      SizedBox(height: 2),
-                      Text('Admin SoleCare Kas', style: TextStyle(fontSize: 12, color: AppColors.grayText)),
-                    ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          userEmail,
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.darkText),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 2),
+                        const Text('Staf / Kasir SoleCare', style: TextStyle(fontSize: 12, color: AppColors.grayText)),
+                      ],
+                    ),
                   ),
                 ],
               ),
               const Divider(height: 32),
-              Row(
+              const Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: const [
+                children: [
                   Text('Versi Aplikasi', style: TextStyle(fontSize: 14, color: AppColors.grayText)),
                   Text('v1.0.0 (Production)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.darkText)),
                 ],
@@ -187,9 +246,7 @@ class _BerandaViewState extends State<BerandaView> {
                 child: OutlinedButton.icon(
                   onPressed: () {
                     Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Berhasil keluar (Logout)')),
-                    );
+                    _handleLogout(context);
                   },
                   icon: const Icon(Icons.logout, color: AppColors.dangerRed),
                   label: const Text('Logout', style: TextStyle(color: AppColors.dangerRed, fontWeight: FontWeight.bold)),
@@ -209,20 +266,23 @@ class _BerandaViewState extends State<BerandaView> {
 
   @override
   Widget build(BuildContext context) {
+    final user = Supabase.instance.client.auth.currentUser;
+    final String sapaanUser = user?.email?.split('@').first ?? 'Kasir';
+
     double sisaKas = _totalMasuk - _totalKeluar;
     String filterText = _selectedFilterDate == null
-        ? 'Semua Riwayat Transaksi'
+        ? 'Transaksi terakhir'
         : 'Filter: ${_selectedFilterDate!.day} ${_namaBulan(_selectedFilterDate!.month)} ${_selectedFilterDate!.year}';
 
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        title: const Column(
+        title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Halo, Arrifan!', style: TextStyle(color: AppColors.darkText, fontSize: 16, fontWeight: FontWeight.bold)),
-            Text('Rekap Kas SoleCare', style: TextStyle(color: AppColors.grayText, fontSize: 12)),
+            Text('Halo, $sapaanUser!', style: const TextStyle(color: AppColors.darkText, fontSize: 16, fontWeight: FontWeight.bold)),
+            const Text('Rekap Kas SoleCare', style: TextStyle(color: AppColors.grayText, fontSize: 12)),
           ],
         ),
         actions: [
@@ -244,84 +304,74 @@ class _BerandaViewState extends State<BerandaView> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _loadData,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Kartu Saldo Kas
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryBlue,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Sisa kas periode ini', style: TextStyle(color: Colors.white70, fontSize: 13)),
-                          const SizedBox(height: 4),
-                          Text('Rp ${sisaKas.toInt()}', style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
-                          const SizedBox(height: 20),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text('Uang masuk', style: TextStyle(color: Colors.white70, fontSize: 11)),
-                                  Text('Rp ${_totalMasuk.toInt()}', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
-                                ],
-                              ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text('Uang keluar', style: TextStyle(color: Colors.white70, fontSize: 11)),
-                                  Text('Rp ${_totalKeluar.toInt()}', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
-                                ],
-                              ),
-                            ],
-                          )
-                        ],
-                      ),
+          : Padding(
+              padding: const EdgeInsets.all(16.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryBlue,
+                      borderRadius: BorderRadius.circular(16),
                     ),
-                    const SizedBox(height: 24),
-                    
-                    // Baris Filter Tanggal
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(filterText, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.darkText)),
+                        const Text('Sisa kas bulan ini', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                        const SizedBox(height: 4),
+                        Text('Rp ${sisaKas.toInt()}', style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 20),
                         Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            if (_selectedFilterDate != null)
-                              TextButton(
-                                onPressed: _resetFilter,
-                                child: const Text('Reset', style: TextStyle(fontSize: 12, color: AppColors.dangerRed)),
-                              ),
-                            IconButton(
-                              icon: const Icon(Icons.filter_list, color: AppColors.primaryBlue),
-                              onPressed: () => _pickFilterDate(context),
-                              tooltip: 'Filter Tanggal',
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Uang masuk', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                                Text('Rp ${_totalMasuk.toInt()}', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
+                              ],
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Uang keluar', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                                Text('Rp ${_totalKeluar.toInt()}', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
+                              ],
                             ),
                           ],
-                        ),
+                        )
                       ],
                     ),
-                    const SizedBox(height: 8),
+                  ),
+                  const SizedBox(height: 16),
 
-                    // Daftar Transaksi Terfilter & Terurut Terbaru
-                    _filteredTransaksiList.isEmpty
-                        ? const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 24.0),
-                            child: Center(child: Text('Tidak ada transaksi pada tanggal ini.', style: TextStyle(color: AppColors.grayText))),
-                          )
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(filterText, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.darkText)),
+                      Row(
+                        children: [
+                          if (_selectedFilterDate != null)
+                            TextButton(
+                              onPressed: _resetFilter,
+                              child: const Text('Reset', style: TextStyle(fontSize: 12, color: AppColors.dangerRed)),
+                            ),
+                          IconButton(
+                            icon: const Icon(Icons.filter_list, color: AppColors.primaryBlue),
+                            onPressed: () => _pickFilterDate(context),
+                            tooltip: 'Filter Tanggal',
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+
+                  Expanded(
+                    child: _filteredTransaksiList.isEmpty
+                        ? const Center(child: Text('Tidak ada transaksi pada tanggal ini.', style: TextStyle(color: AppColors.grayText)))
                         : ListView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
                             itemCount: _filteredTransaksiList.length,
                             itemBuilder: (context, index) {
                               final item = _filteredTransaksiList[index];
@@ -362,8 +412,31 @@ class _BerandaViewState extends State<BerandaView> {
                               );
                             },
                           ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: OutlinedButton(
+                      onPressed: _exportToExcel,
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: AppColors.primaryBlue),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text(
+                        'Unduh laporan (Excel)',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.primaryBlue,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
     );

@@ -55,7 +55,7 @@ class _MainNavigationState extends State<MainNavigation> {
           BottomNavigationBarItem(
             icon: Icon(Icons.local_shipping_outlined),
             activeIcon: Icon(Icons.local_shipping),
-            label: 'Sepatu',
+            label: 'Status',
           ),
         ],
       ),

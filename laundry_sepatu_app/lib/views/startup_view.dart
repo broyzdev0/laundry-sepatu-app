@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:laundry_sepatu_app/views/login_view.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../constants/app_colors.dart';
 import 'main_navigation.dart';
 
@@ -13,13 +15,27 @@ class _StartupViewState extends State<StartupView> {
   @override
   void initState() {
     super.initState();
-    // Pindah otomatis ke Beranda setelah 2 detik
-    Future.delayed(const Duration(seconds: 2), () {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkSessionAndNavigate();
+    });
+  }
+
+  Future<void> _checkSessionAndNavigate() async {
+    await Future.delayed(const Duration(seconds: 2));
+    if (!mounted) return;
+    final session = Supabase.instance.client.auth.currentSession;
+
+    if (session != null) {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (context) => const MainNavigation()),
       );
-    });
+    } else {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const LoginView()),
+      );
+    }
   }
 
   @override
@@ -30,36 +46,18 @@ class _StartupViewState extends State<StartupView> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            // Logo Ilustrasi Sesuai Desain
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: AppColors.lightBlueBg,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.cleaning_services,
-                size: 80,
-                color: AppColors.primaryBlue,
-              ),
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'Clean & Care',
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-                color: AppColors.primaryBlue,
-                letterSpacing: 1.2,
-              ),
-            ),
-            const Text(
-              'Shoe Care & Wash',
-              style: TextStyle(
-                fontSize: 16,
-                color: AppColors.grayText,
-                fontWeight: FontWeight.w500,
-              ),
+            Image.asset(
+              'assets/logo_sepatu.png',
+              width: 150,
+              height: 150,
+              fit: BoxFit.contain,
+              errorBuilder: (context, error, stackTrace) {
+                return const Icon(
+                  Icons.shopping_bag,
+                  size: 80,
+                  color: AppColors.primaryBlue,
+                );
+              },
             ),
           ],
         ),
