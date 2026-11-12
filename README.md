@@ -1,18 +1,16 @@
 # 👟 SoleCare Kas - Aplikasi Manajemen Kas & Inventaris Laundry Sepatu
 
-Aplikasi mobile berbasis **Flutter** yang dirancang khusus untuk membantu pelaku usaha kecil (UMKM) *laundry* sepatu dalam mengelola pencatatan keuangan harian, stok bahan/peralatan, status pengerjaan pesanan, serta rekapitulasi laporan secara praktis dan efisien.
-
-Aplikasi ini menggunakan pendekatan **Offline-First (Local Storage)** sehingga data transaksi tersimpan aman langsung di perangkat pengguna tanpa memerlukan server pusat.
+Aplikasi mobile berbasis **Flutter** yang terhubung dengan **Supabase Cloud Database**, dirancang khusus untuk membantu pelaku usaha kecil (UMKM) *laundry* sepatu dalam mengelola pencatatan keuangan harian, status pengerjaan pesanan secara *real-time*, autentikasi staf/admin, serta rekapitulasi laporan secara praktis dan efisien.
 
 ---
 
 ## 🚀 Fitur Utama
 
-* **Pencatatan Transaksi Kas (RF-01, RF-02):** Mencatat uang masuk dari jasa cuci sepatu (Tunai, QRIS, Transfer) dan uang keluar untuk operasional harian (sabun, pembersih, parfum, listrik).
-* **Manajemen Status Pengerjaan (RF-04):** Memantau progres sepatu pelanggan dengan status yang jelas: *Masuk* 🟡, *Dicuci* 🔵, hingga *Selesai* 🟢.
-* **Pengiriman Nota via WhatsApp (RF-06):** Mengirimkan ringkasan nota/bukti pembayaran secara instan ke nomor WhatsApp pelanggan menggunakan *Deep Link* (`url_launcher`).
-* **Manajemen Stok & Inventaris (RF-03):** Mencatat persediaan bahan cuci dan peralatan dengan indikator peringatan jika stok menipis.
-* **Laporan & Rekapitulasi Kas (RF-05):** Menampilkan rekapitulasi pemasukan, pengeluaran, serta sisa saldo kas bulanan.
+* **Autentikasi Staf / Admin:** Sistem login berbasis akun aman menggunakan Supabase Auth untuk kasir dan pengelola.
+* **Pencatatan Transaksi Kas & Sinkronisasi Status Sepatu:** Mencatat uang masuk dari jasa cuci sepatu (Tunai, QRIS, Transfer) yang otomatis memicu pembaruan ke tabel *Status Sepatu* (*Masuk*, *Dicuci*, *Selesai*).
+* **Manajemen Status Pengerjaan (Real-time):** Memantau progres sepatu pelanggan lintas perangkat dengan tab status yang jelas (*Masuk* 🟡, *Dicuci* 🔵, hingga *Selesai* 🟢).
+* **Pengiriman Nota via WhatsApp:** Mengirimkan ringkasan nota/bukti pembayaran secara instan ke nomor WhatsApp pelanggan menggunakan *Deep Link* (`url_launcher`).
+* **Laporan & Rekapitulasi Kas:** Menampilkan rekapitulasi pemasukan, pengeluaran, serta sisa saldo kas bulanan secara *live* dari database pusat.
 
 ---
 
@@ -22,7 +20,7 @@ Sebelum memulai instalasi, pastikan sistem kamu memenuhi kriteria berikut:
 
 * **Flutter SDK:** Version `>=3.41.0` (Channel `stable`)
 * **Dart SDK:** Version `>=3.5.0 <4.0.0`
-* **OS Target Device:** Android 5.0 (API Level 21) atau lebih baru
+* **OS Target Device:** Android 5.0 (API Level 21) atau lebih baru (Didukung penuh izin Internet & Network State)
 * **OS Development Environment:** Windows 10/11 (64-bit), macOS, atau Linux
 * **IDE Recommended:** VS Code / Android Studio dengan ekstensi Flutter & Dart
 
@@ -32,56 +30,29 @@ Sebelum memulai instalasi, pastikan sistem kamu memenuhi kriteria berikut:
 
 Ikuti langkah-langkah di bawah ini secara berurutan untuk menyiapkan dan menjalankan project di komputer lokalmu.
 
-### Langkah 1: Persiapan Flutter SDK (Windows)
+### Langkah 1: Clone Repository
 
-Jika kamu **belum menginstall Flutter**, kamu bisa menginstallnya dengan mudah via **Chocolatey** di PowerShell (Run as Administrator):
-
-```powershell
-choco install flutter
-```
-
-Atau unduh SDK Flutter secara manual melalui [Dokumentasi Resmi Flutter](https://docs.flutter.dev/get-started/install).
-
-### Langkah 2: Verifikasi Environment & Lisensi Android
-
-Buka terminal baru (PowerShell / Command Prompt) dan jalankan:
-
-```bash
-flutter doctor
-```
-
-Jika ada peringatan lisensi Android yang belum disetujui, jalankan perintah ini dan ketik `y` untuk semua persetujuan:
-
-```bash
-flutter doctor --android-licenses
-```
-
-### Langkah 3: Clone Repository
-
-Buka terminal pada direktori tempat kamu menyimpan project (misal `D:\project`), lalu jalankan:
+Buka terminal pada direktori tempat kamu menyimpan project, lalu jalankan:
 
 ```bash
 git clone https://github.com/broyzdev0/laundry-sepatu-app.git
 cd laundry-sepatu-app
 ```
 
-### Langkah 4: Install Dependencies
+### Langkah 2: Install Dependencies
 
-Unduh seluruh *packages* yang dibutuhkan oleh aplikasi:
+Unduh seluruh *packages* dan pustaka yang dibutuhkan oleh aplikasi:
 
 ```bash
 flutter pub get
 ```
 
-### Langkah 5: Generate Database Adapter (Hive)
+### Langkah 3: Konfigurasi Supabase & Izin Android
 
-Karena aplikasi ini menggunakan **Hive** untuk database lokal (*offline-first*), jalankan *code generator* berikut:
+* Pastikan URL dan Anon Key Supabase sudah terkonfigurasi dengan benar di dalam file `main.dart`.
+* Pastikan file **`AndroidManifest.xml`** di folder `android/app/src/main/` sudah memiliki izin akses internet (`INTERNET` dan `ACCESS_NETWORK_STATE`) agar aplikasi dapat terhubung ke server Supabase.
 
-```bash
-flutter pub run build_runner build --delete-conflicting-outputs
-```
-
-### Langkah 6: Jalankan Aplikasi
+### Langkah 4: Jalankan Aplikasi
 
 1. Hubungkan HP Android fisik via kabel USB (Pastikan **USB Debugging** aktif) atau jalankan **Android Emulator**.
 2. Cek apakah perangkat sudah terdeteksi:
@@ -97,9 +68,11 @@ flutter pub run build_runner build --delete-conflicting-outputs
 
 ## 🚀 Cara Build Installer APK Android
 
-Jika kamu ingin menghasilkan file instalasi `.apk` yang siap dikirim dan diinstall di HP kasir/mitra:
+Jika kamu ingin menghasilkan file instalasi `.apk` yang siap dikirim dan diinstall di HP kasir/mitra lain yang terhubung ke Supabase yang sama:
 
 ```bash
+flutter clean
+flutter pub get
 flutter build apk --release
 ```
 
@@ -114,29 +87,28 @@ Struktur direktori dirancang dengan arsitektur yang bersih, simpel, dan modular:
 
 ```text
 laundry_mobile/
-├── android/         # Konfigurasi platform Android
-├── ios/             # Konfigurasi platform iOS
+├── android/          # Konfigurasi platform Android & AndroidManifest.xml
+├── ios/              # Konfigurasi platform iOS
 ├── lib/
-│   ├── constants/   # Warna, ukuran, dan string global
-│   ├── models/      # Model data (Order, Transaksi, Stok)
-│   ├── services/    # Manajemen database lokal (Hive) & WhatsApp launcher
-│   ├── views/       # Tampilan UI utama (Kas, Status, Stok, Laporan)
-│   ├── widgets/     # Komponen UI reusable (Card, Modal, Button)
-│   └── main.dart    # Titik masuk utama aplikasi
-├── test/            # Unit & Widget testing
-├── pubspec.yaml     # Pengaturan dependencies project
-└── README.md        # Dokumentasi project
+│   ├── constants/    # Warna, ukuran, dan string global (AppColors, dll)
+│   ├── models/       # Model data (Transaksi, Status Sepatu, dll)
+│   ├── services/     # Layanan integrasi backend Supabase & WhatsApp launcher
+│   ├── views/        # Tampilan UI utama (Login, Beranda, Catat, Status, dll)
+│   ├── widgets/      # Komponen UI reusable (Card, Modal, Button)
+│   └── main.dart     # Titik masuk utama & inisialisasi StreamBuilder Auth Supabase
+├── test/             # Unit & Widget testing
+├── pubspec.yaml      # Pengaturan dependencies project
+└── README.md         # Dokumentasi project
 ```
 
 ---
 
 ## 📦 Package & Library Utama
 
-* **[provider](https://pub.dev/packages/provider):** State management ringkas dan efisien.
-* **[hive](https://pub.dev/packages/hive) & [hive_flutter](https://pub.dev/packages/hive_flutter):** Database NoSQL lokal super cepat tanpa backend server.
+* **[supabase_flutter](https://pub.dev/packages/supabase_flutter):** Backend-as-a-Service untuk manajemen database relasional, *real-time sync*, dan autentikasi pengguna.
 * **[url_launcher](https://pub.dev/packages/url_launcher):** Integrasi WhatsApp Deep Link untuk pengiriman nota otomatis.
 * **[intl](https://pub.dev/packages/intl):** Formatting mata uang Rupiah (`Rp`) dan tanggal.
-* **[uuid](https://pub.dev/packages/uuid):** Generator ID unik untuk transaksi dan resi pesanan.
+* **[uuid](https://pub.dev/packages/uuid):** Generator ID unik untuk transaksi dan pesanan.
 
 ---
 
@@ -147,7 +119,7 @@ Aplikasi ini dikembangkan sebagai bagian dari kegiatan pengabdian masyarakat pro
 * **Irfan Afandi**  - *Ketua / Backend & Data Logic*
 * **Gibran Elmora** - *Quality Assurance (QA) & Tester*
 * **Adryan** - *Integration & Build Developer*
-* **Angga Nur Gunawan** - *Frontend Developer (Flutter UI/UX)*
+* **Angga Nur Gunawan** - *Frontend Developer & Backend*
 
 ---
 
