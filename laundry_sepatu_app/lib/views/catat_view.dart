@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:laundry_sepatu_app/services/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../constants/app_colors.dart';
 import '../services/supabase_service.dart';
+import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 
 class CatatView extends StatefulWidget {
   const CatatView({super.key});
@@ -17,12 +22,108 @@ class _CatatViewState extends State<CatatView> {
   String _jenisTransaksi = 'Masuk'; 
   final TextEditingController _nominalController = TextEditingController();
   final TextEditingController _keteranganController = TextEditingController();
+  final TextEditingController _waController = TextEditingController();
   
   String _metodeCuci = 'Fast Clean'; 
   String _metodeBayar = 'Tunai'; 
   DateTime _tanggalDipilih = DateTime.now();
 
   bool _isLoading = false;
+
+  // --- FUNGSI PEMBERSIH NOMOR AMAN (Lokal & Internasional seperti +63, +60, dll) ---
+  String _formatNomorGlobal(String rawNumber) {
+    String trimmed = rawNumber.trim();
+    if (trimmed.isEmpty) return '';
+
+    // Jika user mengetik dengan awalan tanda '+' (misal +63 912...)
+    if (trimmed.startsWith('+')) {
+      // Hanya hapus semua simbol non-angka, biarkan kode negara aslinya utuh
+      return trimmed.replaceAll(RegExp(r'[^0-9]'), '');
+    }
+
+    // Hapus semua simbol non-angka untuk nomor lokal
+    String cleaned = trimmed.replaceAll(RegExp(r'[^0-9]'), '');
+
+    // Jika diawali angka '0', ubah jadi '62' (Standar Indonesia)
+    if (cleaned.startsWith('0')) {
+      return '62${cleaned.substring(1)}';
+    } 
+    // Jika lupa nulis angka 0 tapi langsung '8' (misal 81234567890)
+    else if (cleaned.startsWith('8')) {
+      return '62$cleaned';
+    }
+
+    // Jika sudah terlanjur menulis kode negara tanpa plus (misal 63912...)
+    return cleaned;
+  }
+
+  Future<void> _prosesKirimWa(String noWa, String keterangan, double jumlah, String estimasiHari) async {
+    // Format nominal agar rapi dengan titik ribuan
+    final formatter = NumberFormat('#,###', 'id_ID');
+    String formattedNomor = formatter.format(jumlah).replaceAll(',', '.');
+
+    // Pisahkan jenis sepatu dan nama customer dari keterangan (misal: "Nike Air Jordan - Budi")
+    final parts = keterangan.split('-');
+    final jenisSepatu = parts.isNotEmpty ? parts[0].trim() : keterangan;
+    final namaCustomer = parts.length > 1 ? parts[1].trim() : 'Pelanggan';
+
+    // Rangkaian Pesan Nota WhatsApp
+    String pesan = '''Halo Kak *$namaCustomer* 👋,
+Terima kasih telah mempercayakan perawatan sepatu Anda di *SoleCare*! 🧼✨
+
+Berikut adalah detail transaksi cucian Anda:
+• *Sepatu:* $jenisSepatu
+• *Metode:* $_metodeCuci
+• *Estimasi Selesai:* $estimasiHari Hari
+• *Total Biaya:* Rp $formattedNomor
+• *Status:* 📥 Dalam Pengerjaan (Masuk)
+
+Kami akan mengabari Kakak kembali jika sepatu sudah selesai dicuci dan siap diambil/dikirim. Jika ada pertanyaan, silakan balas pesan ini ya Kak. 🙏''';
+
+    try {
+      // Endpoint WA Gateway
+      final url = Uri.parse('https://api.fonnte.com/send');
+      
+      final response = await http.post(
+        url,
+        headers: {
+          'Authorization': 'Masukan Api Gateway', 
+        },
+        body: {
+          'target': noWa,
+          'message': pesan,
+          'countryCode': '62', 
+        },
+      );
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Nota WhatsApp berhasil dikirim otomatis!'), 
+            backgroundColor: Colors.green,
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal kirim WA via API: ${response.body}'), 
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error koneksi API WA: $e'), 
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
   Future<void> _simpanData({bool kirimWa = false}) async {
     final nominalStr = _nominalController.text.trim();
     final keterangan = _keteranganController.text.trim();
@@ -60,12 +161,15 @@ class _CatatViewState extends State<CatatView> {
         final jenisSepatu = parts.isNotEmpty ? parts[0].trim() : keterangan;
         final namaCustomer = parts.length > 1 ? parts[1].trim() : 'Customer';
 
+        String noWa = _formatNomorGlobal(_waController.text);
+
         futureStatus = Supabase.instance.client.from('sepatu_status').insert({
           'nama_customer': namaCustomer,
           'jenis_sepatu': jenisSepatu,
           'metode_cuci': _metodeCuci,
           'status': 'Masuk',
           'tanggal': _tanggalDipilih.toIso8601String(),
+          'whatsapp': noWa,
         });
       }
 
@@ -85,7 +189,8 @@ class _CatatViewState extends State<CatatView> {
 
       if (kirimWa && _jenisTransaksi == 'Masuk') {
         setState(() => _isLoading = false);
-        _showWaDialog(keterangan, jumlah);
+        String noWaTersimpan = _formatNomorGlobal(_waController.text);
+        _showWaDialog(keterangan, jumlah, noWaTersimpan); 
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Transaksi & Status Sepatu berhasil dicatat!'), backgroundColor: Colors.green),
@@ -100,36 +205,46 @@ class _CatatViewState extends State<CatatView> {
       );
     }
   }
-  void _showWaDialog(String keterangan, double jumlah) {
-    final TextEditingController waController = TextEditingController();
-    final TextEditingController estimasiController = TextEditingController(text: '2 Hari (Selesai tepat waktu)');
+
+ void _showWaDialog(String keterangan, double jumlah, String initialNoWa) {
+    final TextEditingController dialogWaController = TextEditingController(text: initialNoWa);
+    final TextEditingController estimasiController = TextEditingController(text: '3'); 
 
     showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (context) {
         return AlertDialog(
-          title: const Text('Kirim Nota WhatsApp', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text('Kirim Nota WhatsApp', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Masukkan nomor WhatsApp customer untuk mengirimkan nota digital.', style: TextStyle(fontSize: 13, color: Colors.grey)),
-              const SizedBox(height: 16),
+              const Text('Nomor WhatsApp Customer:', style: TextStyle(fontSize: 12, color: Colors.grey)),
+              const SizedBox(height: 6),
               TextField(
-                controller: waController,
+                controller: dialogWaController,
                 keyboardType: TextInputType.phone,
                 decoration: InputDecoration(
-                  labelText: 'Nomor WhatsApp (Contoh: 0812345...)',
+                  prefixIcon: const Icon(Icons.phone_android, size: 18),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                  prefixIcon: const Icon(Icons.phone),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
+              const Text('Estimasi Selesai (Hari):', style: TextStyle(fontSize: 12, color: Colors.grey)),
+              const SizedBox(height: 6),
               TextField(
                 controller: estimasiController,
+                keyboardType: TextInputType.number,
+                autofocus: true,
                 decoration: InputDecoration(
-                  labelText: 'Estimasi Selesai',
+                  hintText: 'Contoh: 3',
+                  suffixText: 'Hari',
+                  prefixIcon: const Icon(Icons.timer_outlined, size: 18),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                  prefixIcon: const Icon(Icons.timer_outlined),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 ),
               ),
             ],
@@ -139,29 +254,25 @@ class _CatatViewState extends State<CatatView> {
               onPressed: () {
                 Navigator.pop(context);
                 _resetForm();
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Transaksi tersimpan!')));
               },
               child: const Text('Lewati', style: TextStyle(color: Colors.grey)),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryBlue),
+            ElevatedButton.icon(
               onPressed: () {
-                String noWa = waController.text.trim();
-                String estimasi = estimasiController.text.trim();
-
-                if (noWa.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nomor WA wajib diisi!')));
-                  return;
-                }
-
-                if (noWa.startsWith('0')) {
-                  noWa = '62${noWa.substring(1)}';
-                }
-
+                String finalWa = dialogWaController.text.trim();
+                String estimasiHari = estimasiController.text.trim().isEmpty ? '3' : estimasiController.text.trim();
+                
                 Navigator.pop(context);
-                _sendWhatsAppMessage(noWa, keterangan, jumlah, estimasi);
+               
+                _prosesKirimWa(finalWa, keterangan, jumlah, estimasiHari);
+                _resetForm();
               },
-              child: const Text('Kirim WhatsApp', style: TextStyle(color: Colors.white)),
+              icon: const Icon(Icons.send, size: 16, color: Colors.white),
+              label: const Text('Kirim WA', style: TextStyle(color: Colors.white)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.green,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
             ),
           ],
         );
@@ -169,7 +280,6 @@ class _CatatViewState extends State<CatatView> {
     );
   }
 
-  // Membuka WhatsApp dengan Pesan Nota Rapi
   Future<void> _sendWhatsAppMessage(String phone, String keterangan, double jumlah, String estimasi) async {
     final pesan = "Halo Kak! 👋\n\n"
         "Terima kasih telah mempercayakan perawatan sepatunya di *SoleCare*.\n\n"
@@ -201,6 +311,7 @@ class _CatatViewState extends State<CatatView> {
   void _resetForm() {
     _nominalController.clear();
     _keteranganController.clear();
+    _waController.clear();
     setState(() {
       _isLoading = false;
       _tanggalDipilih = DateTime.now();
@@ -268,8 +379,12 @@ class _CatatViewState extends State<CatatView> {
             TextField(
               controller: _nominalController,
               keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                CurrencyInputFormatter(), 
+              ],
               decoration: InputDecoration(
-                hintText: 'Contoh: 50000',
+                hintText: 'Contoh: 50.000',
                 prefixText: 'Rp ',
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
               ),
@@ -286,6 +401,21 @@ class _CatatViewState extends State<CatatView> {
               ),
             ),
             const SizedBox(height: 16),
+
+            if (_jenisTransaksi == 'Masuk') ...[
+              const Text('Nomor WhatsApp Pelanggan', style: TextStyle(fontSize: 12, color: AppColors.grayText, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _waController,
+                keyboardType: TextInputType.phone,
+                decoration: InputDecoration(
+                  hintText: 'Contoh: 08123456789 atau +62...',
+                  prefixIcon: const Icon(Icons.phone),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
 
             if (_jenisTransaksi == 'Masuk') ...[
               const Text('Metode cuci', style: TextStyle(fontSize: 12, color: AppColors.grayText, fontWeight: FontWeight.bold)),

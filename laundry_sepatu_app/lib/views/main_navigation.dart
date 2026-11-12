@@ -30,6 +30,7 @@ class _MainNavigationState extends State<MainNavigation> {
         currentIndex: _currentIndex,
         selectedItemColor: AppColors.primaryBlue,
         unselectedItemColor: AppColors.grayText,
+        backgroundColor: Colors.white,
         type: BottomNavigationBarType.fixed,
         onTap: (index) {
           setState(() {
@@ -50,7 +51,7 @@ class _MainNavigationState extends State<MainNavigation> {
           BottomNavigationBarItem(
             icon: Icon(Icons.inventory_2_outlined),
             activeIcon: Icon(Icons.inventory_2),
-            label: 'Alat',
+            label: 'Stock',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.local_shipping_outlined),

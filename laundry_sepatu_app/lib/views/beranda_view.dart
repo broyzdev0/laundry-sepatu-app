@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:open_file/open_file.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:intl/intl.dart'; // Pastikan package intl sudah terimport
 import '../constants/app_colors.dart';
 import '../services/supabase_service.dart';
 import 'login_view.dart';
@@ -28,6 +29,12 @@ class _BerandaViewState extends State<BerandaView> {
   void initState() {
     super.initState();
     _loadData();
+  }
+
+  // FUNGSI PEMBANTU FORMAT RUPIAH DENGAN TITIK
+  String _formatRupiah(num angka) {
+    final formatter = NumberFormat('#,###', 'id_ID');
+    return formatter.format(angka).replaceAll(',', '.');
   }
 
   Future<void> _loadData() async {
@@ -91,26 +98,24 @@ class _BerandaViewState extends State<BerandaView> {
     });
   }
 
+  // DIPERBAIKI: Menampilkan Tanggal DAN Jam secara lengkap
   String _formatWaktu(Map<String, dynamic> item) {
-    String rawDate = (item['tanggal'] ?? '').toString();
+    String rawDate = (item['tanggal'] ?? item['created_at'] ?? '').toString();
     if (rawDate.isEmpty || rawDate == 'null') return '-';
     
     try {
       DateTime dt = DateTime.parse(rawDate).toLocal();
-      DateTime now = DateTime.now();
 
-      String tgl = '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
-      String jam = '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+      String hari = dt.day.toString().padLeft(2, '0');
+      String bulan = _namaBulan(dt.month);
+      String tahun = dt.year.toString();
       
-      bool isHariIni = dt.year == now.year && dt.month == now.month && dt.day == now.day;
-
-      if (isHariIni && (rawDate.contains('T') || rawDate.contains(':'))) {
-        return 'Hari ini, $jam';
-      }
+      String jam = dt.hour.toString().padLeft(2, '0');
+      String menit = dt.minute.toString().padLeft(2, '0');
       
-      return tgl;
+      return '$hari $bulan $tahun, $jam:$menit';
     } catch (_) {
-      return rawDate.split('T')[0];
+      return rawDate;
     }
   }
 
@@ -126,7 +131,6 @@ class _BerandaViewState extends State<BerandaView> {
     try {
       String csvData = "Tanggal,Keterangan,Jenis,Metode Bayar,Jumlah (Rp)\n";
 
-      // Isi Data Transaksi
       for (var item in _filteredTransaksiList) {
         String tanggal = (item['tanggal'] ?? '').toString().replaceAll(',', ' ');
         String keterangan = (item['keterangan'] ?? '-').toString().replaceAll(',', ' ');
@@ -180,21 +184,21 @@ class _BerandaViewState extends State<BerandaView> {
     });
   }
 
- Future<void> _handleLogout(BuildContext context) async {
-  try {
-    await Supabase.instance.client.auth.signOut();
-    if (!context.mounted) return;
+  Future<void> _handleLogout(BuildContext context) async {
+    try {
+      await Supabase.instance.client.auth.signOut();
+      if (!context.mounted) return;
 
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (context) => const LoginView()), 
-      (route) => false, 
-    );
-  } catch (e) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Gagal logout: $e'), backgroundColor: Colors.red),
-    );
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (context) => const LoginView()), 
+        (route) => false, 
+      );
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal logout: $e'), backgroundColor: Colors.red),
+      );
+    }
   }
-}
 
   void _showProfileMenu(BuildContext context) {
     final user = Supabase.instance.client.auth.currentUser;
@@ -246,21 +250,20 @@ class _BerandaViewState extends State<BerandaView> {
               ),
               const SizedBox(height: 24),
               SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () async {
-            
-                await _handleLogout(context);
-              },
-              icon: const Icon(Icons.logout, color: AppColors.dangerRed),
-              label: const Text('Logout', style: TextStyle(color: AppColors.dangerRed, fontWeight: FontWeight.bold)),
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: AppColors.dangerRed),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-            ),
-          )
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    await _handleLogout(context);
+                  },
+                  icon: const Icon(Icons.logout, color: AppColors.dangerRed),
+                  label: const Text('Logout', style: TextStyle(color: AppColors.dangerRed, fontWeight: FontWeight.bold)),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColors.dangerRed),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                ),
+              )
             ],
           ),
         );
@@ -313,6 +316,7 @@ class _BerandaViewState extends State<BerandaView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // KARTU SALDO UTAMA
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
@@ -324,7 +328,8 @@ class _BerandaViewState extends State<BerandaView> {
                       children: [
                         const Text('Sisa kas bulan ini', style: TextStyle(color: Colors.white70, fontSize: 13)),
                         const SizedBox(height: 4),
-                        Text('Rp ${sisaKas.toInt()}', style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
+                        // Menggunakan _formatRupiah agar ada titiknya
+                        Text('Rp ${_formatRupiah(sisaKas)}', style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
                         const SizedBox(height: 20),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -333,14 +338,14 @@ class _BerandaViewState extends State<BerandaView> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const Text('Uang masuk', style: TextStyle(color: Colors.white70, fontSize: 11)),
-                                Text('Rp ${_totalMasuk.toInt()}', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
+                                Text('Rp ${_formatRupiah(_totalMasuk)}', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
                               ],
                             ),
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const Text('Uang keluar', style: TextStyle(color: Colors.white70, fontSize: 11)),
-                                Text('Rp ${_totalKeluar.toInt()}', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
+                                Text('Rp ${_formatRupiah(_totalKeluar)}', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
                               ],
                             ),
                           ],
@@ -372,6 +377,7 @@ class _BerandaViewState extends State<BerandaView> {
                   ),
                   const SizedBox(height: 4),
 
+                  // DAFTAR TRANSAKSI
                   Expanded(
                     child: _filteredTransaksiList.isEmpty
                         ? const Center(child: Text('Tidak ada transaksi pada tanggal ini.', style: TextStyle(color: AppColors.grayText)))
@@ -380,7 +386,7 @@ class _BerandaViewState extends State<BerandaView> {
                             itemBuilder: (context, index) {
                               final item = _filteredTransaksiList[index];
                               bool isMasuk = item['jenis'] == 'Masuk';
-                              int nominalInt = (item['jumlah'] as num?)?.toInt() ?? 0;
+                              num nominalNum = (item['jumlah'] as num?) ?? 0;
 
                               return Container(
                                 margin: const EdgeInsets.only(bottom: 12),
@@ -403,8 +409,9 @@ class _BerandaViewState extends State<BerandaView> {
                                         ),
                                       ],
                                     ),
+                                    // Nominal Transaksi dengan titik ribuan
                                     Text(
-                                      '${isMasuk ? '+' : '-'}Rp $nominalInt',
+                                      '${isMasuk ? '+' : '-'}Rp ${_formatRupiah(nominalNum)}',
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold, 
                                         fontSize: 14, 
