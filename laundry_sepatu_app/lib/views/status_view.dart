@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:laundry_sepatu_app/services/wa_helper.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../constants/app_colors.dart';
-
 
 class StatusView extends StatefulWidget {
   const StatusView({super.key});
@@ -57,7 +55,7 @@ class _StatusViewState extends State<StatusView> with SingleTickerProviderStateM
     }
   }
 
-  Future<void> _updateStatus(int id, String statusBaru) async {
+  Future<void> _updateStatus(String id, String statusBaru) async {
     try {
       final nowStr = DateTime.now().toIso8601String();
       Map<String, dynamic> updateData = {'status': statusBaru};
@@ -88,32 +86,32 @@ class _StatusViewState extends State<StatusView> with SingleTickerProviderStateM
   }
 
   Future<void> _kirimWaNotifSelesai(Map<String, dynamic> item) async {
-  final String nomorHp = item['whatsapp'] ?? '';
-  final String customer = item['nama_customer'] ?? 'Customer';
-  final String jenisSepatu = item['jenis_sepatu'] ?? '-';
-  final String metodeCuci = item['metode_cuci'] ?? 'Regular';
+    final String nomorHp = item['whatsapp'] ?? '';
+    final String customer = item['nama_customer'] ?? 'Customer';
+    final String jenisSepatu = item['jenis_sepatu'] ?? '-';
+    final String metodeCuci = item['metode_cuci'] ?? 'Regular';
 
-  final String waktuMasuk = _formatJamLengkap(item['waktu_masuk'] ?? item['tanggal']);
-  final String waktuDicuci = _formatJamLengkap(item['waktu_dicuci']);
-  final String waktuSelesai = _formatJamLengkap(item['waktu_selesai']);
+    final String waktuMasuk = _formatJamLengkap(item['waktu_masuk'] ?? item['created_at'] ?? item['tanggal']);
+    final String waktuDicuci = _formatJamLengkap(item['waktu_dicuci']);
+    final String waktuSelesai = _formatJamLengkap(item['waktu_selesai']);
 
-  final String namaToko = WaHelper.getNamaTokoFromLogin();
+    final String namaToko = WaHelper.getNamaTokoFromLogin();
 
-  final String pesan = "Halo Kak *$customer*! 👋\n\n"
-      "Kabar gembira! Sepatu *${jenisSepatu}* kamu di *$namaToko* sudah *SELESAI* dan siap diambil atau dikirim! 👟✨\n\n"
-      "📋 *DETAIL & RIWAYAT PENGERJAAN*:\n"
-      "• Layanan: $metodeCuci\n"
-      "• Masuk: $waktuMasuk\n"
-      "• Mulai Dicuci: $waktuDicuci\n"
-      "• Selesai: $waktuSelesai\n\n"
-      "Terima kasih telah mempercayakan perawatan sepatumu pada kami!";
+    final String pesan = "Halo Kak *$customer*! 👋\n\n"
+        "Kabar gembira! Sepatu *${jenisSepatu}* kamu di *$namaToko* sudah *SELESAI* dan siap diambil atau dikirim! 👟✨\n\n"
+        "📋 *DETAIL & RIWAYAT PENGERJAAN*:\n"
+        "• Layanan: $metodeCuci\n"
+        "• Masuk: $waktuMasuk\n"
+        "• Mulai Dicuci: $waktuDicuci\n"
+        "• Selesai: $waktuSelesai\n\n"
+        "Terima kasih telah mempercayakan perawatan sepatumu pada kami!";
 
-  await WaHelper.kirimPesanWa(
-    context: context,
-    noWa: nomorHp,
-    pesan: pesan,
-  );
-}
+    await WaHelper.kirimPesanWa(
+      context: context,
+      noWa: nomorHp,
+      pesan: pesan,
+    );
+  }
 
   List _filterDataByStatus(String status) {
     return _sepatuList.where((item) {
@@ -127,7 +125,7 @@ class _StatusViewState extends State<StatusView> with SingleTickerProviderStateM
 
       bool matchDate = true;
       if (_filterDate != null) {
-        final rawDate = item['tanggal'] ?? item['waktu_masuk'];
+        final rawDate = item['tanggal'] ?? item['waktu_masuk'] ?? item['created_at'];
 
         if (rawDate != null) {
           try {
@@ -269,12 +267,12 @@ class _StatusViewState extends State<StatusView> with SingleTickerProviderStateM
         itemCount: listData.length,
         itemBuilder: (context, index) {
           final item = listData[index];
-          final int id = item['id'];
+          final String id = item['id'].toString();
           final String customer = item['nama_customer'] ?? 'Tanpa Nama';
           final String jenisSepatu = item['jenis_sepatu'] ?? '-';
           final String metodeCuci = item['metode_cuci'] ?? 'Regular';
 
-          final String waktuMasuk = _formatTanggal(item['waktu_masuk'] ?? item['tanggal']);
+          final String waktuMasuk = _formatTanggal(item['waktu_masuk'] ?? item['created_at'] ?? item['tanggal']);
           final String waktuDicuci = _formatTanggal(item['waktu_dicuci']);
           final String waktuSelesai = _formatTanggal(item['waktu_selesai']);
 
