@@ -1,8 +1,9 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'package:laundry_sepatu_app/services/wa_helper.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../constants/app_colors.dart';
+
 
 class StatusView extends StatefulWidget {
   const StatusView({super.key});
@@ -33,7 +34,6 @@ class _StatusViewState extends State<StatusView> with SingleTickerProviderStateM
     super.dispose();
   }
 
-  // Mengambil data dari tabel Supabase
   Future<void> _loadStatusData() async {
     try {
       setState(() => _isLoading = true);
@@ -57,13 +57,11 @@ class _StatusViewState extends State<StatusView> with SingleTickerProviderStateM
     }
   }
 
-  // Update Status sekaligus mencatat waktu (Timestamp)
   Future<void> _updateStatus(int id, String statusBaru) async {
     try {
       final nowStr = DateTime.now().toIso8601String();
       Map<String, dynamic> updateData = {'status': statusBaru};
 
-      // Catat waktu sesuai status yang dituju
       if (statusBaru == 'Dicuci') {
         updateData['waktu_dicuci'] = nowStr;
       } else if (statusBaru == 'Selesai') {
@@ -75,8 +73,8 @@ class _StatusViewState extends State<StatusView> with SingleTickerProviderStateM
           .update(updateData)
           .eq('id', id);
 
-      _loadStatusData(); 
-      
+      _loadStatusData();
+
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Status berhasil diperbarui ke: $statusBaru'), backgroundColor: Colors.green),
@@ -89,72 +87,33 @@ class _StatusViewState extends State<StatusView> with SingleTickerProviderStateM
     }
   }
 
-  // Fungsi Kirim WhatsApp Otomatis di Background (Tanpa Buka Aplikasi WA)
-  Future<void> _kirimWaOtomatisBackground(Map<String, dynamic> item) async {
-    final String nomorHp = item['whatsapp'] ?? '';
-    final String customer = item['nama_customer'] ?? 'Customer';
-    final String jenisSepatu = item['jenis_sepatu'] ?? '-';
-    final String metodeCuci = item['metode_cuci'] ?? 'Regular';
-    
-    final String waktuMasuk = _formatJamLengkap(item['waktu_masuk'] ?? item['tanggal']);
-    final String waktuDicuci = _formatJamLengkap(item['waktu_dicuci']);
-    final String waktuSelesai = _formatJamLengkap(item['waktu_selesai']);
+  Future<void> _kirimWaNotifSelesai(Map<String, dynamic> item) async {
+  final String nomorHp = item['whatsapp'] ?? '';
+  final String customer = item['nama_customer'] ?? 'Customer';
+  final String jenisSepatu = item['jenis_sepatu'] ?? '-';
+  final String metodeCuci = item['metode_cuci'] ?? 'Regular';
 
-    if (nomorHp.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Nomor WhatsApp customer tidak ditemukan!'), backgroundColor: Colors.red),
-      );
-      return;
-    }
+  final String waktuMasuk = _formatJamLengkap(item['waktu_masuk'] ?? item['tanggal']);
+  final String waktuDicuci = _formatJamLengkap(item['waktu_dicuci']);
+  final String waktuSelesai = _formatJamLengkap(item['waktu_selesai']);
 
-    // Format Nota / Invoice Rapi dengan Jam Pengerjaan
-    final String pesan = "Halo Kak *$customer*! 👋\n\n"
-        "Kabar gembira! Sepatu *${jenisSepatu}* kamu di *SoleCare* sudah *SELESAI* dan siap diambil atau dikirim! 👟✨\n\n"
-        "📋 *DETAIL & RIWAYAT PENGERJAAN*:\n"
-        "• Layanan: $metodeCuci\n"
-        "• Masuk: $waktuMasuk\n"
-        "• Mulai Dicuci: $waktuDicuci\n"
-        "• Selesai: $waktuSelesai\n\n"
-        "Terima kasih telah mempercayakan perawatan sepatumu pada kami!";
+  final String namaToko = WaHelper.getNamaTokoFromLogin();
 
-    // Tembak API WA Gateway 
-    const String tokenApi = 'Masukan Api Gateway';
-    final url = Uri.parse('https://api.fonnte.com/send');
+  final String pesan = "Halo Kak *$customer*! 👋\n\n"
+      "Kabar gembira! Sepatu *${jenisSepatu}* kamu di *$namaToko* sudah *SELESAI* dan siap diambil atau dikirim! 👟✨\n\n"
+      "📋 *DETAIL & RIWAYAT PENGERJAAN*:\n"
+      "• Layanan: $metodeCuci\n"
+      "• Masuk: $waktuMasuk\n"
+      "• Mulai Dicuci: $waktuDicuci\n"
+      "• Selesai: $waktuSelesai\n\n"
+      "Terima kasih telah mempercayakan perawatan sepatumu pada kami!";
 
-    try {
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => const Center(child: CircularProgressIndicator()),
-      );
-
-      final response = await http.post(
-        url,
-        headers: {'Authorization': tokenApi},
-        body: {
-          'target': nomorHp,
-          'message': pesan,
-        },
-      );
-
-      Navigator.pop(context); 
-
-      if (response.statusCode == 200) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Nota WhatsApp berhasil dikirim otomatis!'), backgroundColor: Colors.green),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal mengirim: ${response.body}'), backgroundColor: Colors.red),
-        );
-      }
-    } catch (e) {
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Terjadi kesalahan koneksi: $e'), backgroundColor: Colors.red),
-      );
-    }
-  }
+  await WaHelper.kirimPesanWa(
+    context: context,
+    noWa: nomorHp,
+    pesan: pesan,
+  );
+}
 
   List _filterDataByStatus(String status) {
     return _sepatuList.where((item) {
@@ -165,19 +124,19 @@ class _StatusViewState extends State<StatusView> with SingleTickerProviderStateM
       final customer = (item['nama_customer'] ?? '').toString().toLowerCase();
       final jenis = (item['jenis_sepatu'] ?? '').toString().toLowerCase();
       final matchSearch = customer.contains(searchLower) || jenis.contains(searchLower);
-      
+
       bool matchDate = true;
       if (_filterDate != null) {
         final rawDate = item['tanggal'] ?? item['waktu_masuk'];
-        
+
         if (rawDate != null) {
           try {
             final itemDate = DateTime.parse(rawDate.toString()).toLocal();
             matchDate = itemDate.year == _filterDate!.year &&
-                        itemDate.month == _filterDate!.month &&
-                        itemDate.day == _filterDate!.day;
+                itemDate.month == _filterDate!.month &&
+                itemDate.day == _filterDate!.day;
           } catch (_) {
-            matchDate = false; 
+            matchDate = false;
           }
         } else {
           matchDate = false;
@@ -200,7 +159,6 @@ class _StatusViewState extends State<StatusView> with SingleTickerProviderStateM
     }
   }
 
-  // Format Tanggal & Jam Singkat 
   String _formatTanggal(String? rawDate) {
     if (rawDate == null || rawDate.isEmpty) return '-';
     try {
@@ -315,7 +273,7 @@ class _StatusViewState extends State<StatusView> with SingleTickerProviderStateM
           final String customer = item['nama_customer'] ?? 'Tanpa Nama';
           final String jenisSepatu = item['jenis_sepatu'] ?? '-';
           final String metodeCuci = item['metode_cuci'] ?? 'Regular';
-          
+
           final String waktuMasuk = _formatTanggal(item['waktu_masuk'] ?? item['tanggal']);
           final String waktuDicuci = _formatTanggal(item['waktu_dicuci']);
           final String waktuSelesai = _formatTanggal(item['waktu_selesai']);
@@ -365,42 +323,44 @@ class _StatusViewState extends State<StatusView> with SingleTickerProviderStateM
                 const SizedBox(height: 8),
                 Text('Metode Cuci: $metodeCuci', style: const TextStyle(color: AppColors.grayText, fontSize: 12)),
                 const SizedBox(height: 4),
-                
                 Row(
                   children: [
                     const Icon(Icons.access_time, size: 12, color: AppColors.grayText),
-                    const SizedBox(height: 4, width: 4),
-                    Text(
-                      statusTab == 'Masuk' 
-                          ? 'Masuk: $waktuMasuk'
-                          : (statusTab == 'Dicuci' 
-                              ? 'Masuk: $waktuMasuk | Dicuci: $waktuDicuci' 
-                              : 'Selesai: $waktuSelesai'),
-                      style: const TextStyle(color: AppColors.grayText, fontSize: 11),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        statusTab == 'Masuk'
+                            ? 'Masuk: $waktuMasuk'
+                            : (statusTab == 'Dicuci'
+                                ? 'Masuk: $waktuMasuk | Dicuci: $waktuDicuci'
+                                : 'Selesai: $waktuSelesai'),
+                        style: const TextStyle(color: AppColors.grayText, fontSize: 11),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ],
                 ),
-                
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   height: 38,
                   child: statusTab == 'Selesai'
-                      ? ElevatedButton.styleFrom(backgroundColor: AppColors.successGreen).wrapButton(
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.successGreen,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                            ),
-                            onPressed: () => _kirimWaOtomatisBackground(item),
-                            child: const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.send, size: 16, color: Colors.white),
-                                SizedBox(width: 8),
-                                Text('Kirim Nota WhatsApp', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                              ],
-                            ),
+                      ? ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.successGreen,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                          onPressed: () => _kirimWaNotifSelesai(item),
+                          child: const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.send, size: 16, color: Colors.white),
+                              SizedBox(width: 8),
+                              Text(
+                                'Kirim Nota WhatsApp',
+                                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                            ],
                           ),
                         )
                       : OutlinedButton(
@@ -422,8 +382,4 @@ class _StatusViewState extends State<StatusView> with SingleTickerProviderStateM
       ),
     );
   }
-}
-
-extension on ButtonStyle {
-  Widget wrapButton(Widget child) => child;
 }

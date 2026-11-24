@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:laundry_sepatu_app/services/intl.dart';
+import 'package:laundry_sepatu_app/services/wa_helper.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../constants/app_colors.dart';
@@ -57,71 +58,32 @@ class _CatatViewState extends State<CatatView> {
     return cleaned;
   }
 
-  Future<void> _prosesKirimWa(String noWa, String keterangan, double jumlah, String estimasiHari) async {
-    // Format nominal agar rapi dengan titik ribuan
+Future<void> _prosesKirimWa(String noWa, String keterangan, double jumlah, String estimasiHari) async {
     final formatter = NumberFormat('#,###', 'id_ID');
     String formattedNomor = formatter.format(jumlah).replaceAll(',', '.');
 
-    // Pisahkan jenis sepatu dan nama customer dari keterangan (misal: "Nike Air Jordan - Budi")
     final parts = keterangan.split('-');
     final jenisSepatu = parts.isNotEmpty ? parts[0].trim() : keterangan;
     final namaCustomer = parts.length > 1 ? parts[1].trim() : 'Pelanggan';
+    final String namaToko = WaHelper.getNamaTokoFromLogin();
 
-    // Rangkaian Pesan Nota WhatsApp
     String pesan = '''Halo Kak *$namaCustomer* 👋,
-Terima kasih telah mempercayakan perawatan sepatu Anda di *SoleCare*! 🧼✨
+Terima kasih telah mempercayakan perawatan sepatu Anda di *$namaToko*! 🧼✨
 
 Berikut adalah detail transaksi cucian Anda:
-• *Sepatu:* $jenisSepatu
-• *Metode:* $_metodeCuci
-• *Estimasi Selesai:* $estimasiHari Hari
-• *Total Biaya:* Rp $formattedNomor
-• *Status:* 📥 Dalam Pengerjaan (Masuk)
+- *Sepatu:* $jenisSepatu
+- *Metode:* $_metodeCuci
+- *Estimasi Selesai:* $estimasiHari Hari
+- *Total Biaya:* Rp $formattedNomor
+- *Status:* 📥 Dalam Pengerjaan (Masuk)
 
 Kami akan mengabari Kakak kembali jika sepatu sudah selesai dicuci dan siap diambil/dikirim. Jika ada pertanyaan, silakan balas pesan ini ya Kak. 🙏''';
 
-    try {
-      // Endpoint WA Gateway
-      final url = Uri.parse('https://api.fonnte.com/send');
-      
-      final response = await http.post(
-        url,
-        headers: {
-          'Authorization': 'Masukan Api Gateway', 
-        },
-        body: {
-          'target': noWa,
-          'message': pesan,
-          'countryCode': '62', 
-        },
-      );
-
-      if (!mounted) return;
-
-      if (response.statusCode == 200) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Nota WhatsApp berhasil dikirim otomatis!'), 
-            backgroundColor: Colors.green,
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal kirim WA via API: ${response.body}'), 
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error koneksi API WA: $e'), 
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
+    await WaHelper.kirimPesanWa(
+      context: context,
+      noWa: noWa,
+      pesan: pesan,
+    );
   }
 
   Future<void> _simpanData({bool kirimWa = false}) async {
