@@ -116,10 +116,10 @@ laundry_mobile/
 
 Aplikasi ini dikembangkan sebagai bagian dari kegiatan pengabdian masyarakat program **S1 PJJ Informatika Universitas Telkom** (Kelas IF-48-03PJJ):
 
-* **Irfan Afandi**  - *Ketua / Backend & Data Logic*
-* **Gibran Elmora** - *Quality Assurance (QA) & Tester*
-* **Adryan** - *Integration & Build Developer*
-* **Angga Nur Gunawan** - *Frontend Developer & Backend*
+* **Irfan Afandi**  - *Ketua Tim / Koordinator Mitra*
+* **Gibran Elmora** - *Anggota / UI/UX Designer, QA, Dokumentasi & Serah Terima*
+* **Adryan** - *Anggota / QA, Dokumentasi, Laporan & Serah Terima*
+* **Angga Nur Gunawan** - *Anggota / Full Stack Mobile Developer
 
 ---
 
