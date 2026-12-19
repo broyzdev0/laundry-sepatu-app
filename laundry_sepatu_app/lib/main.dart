@@ -9,8 +9,8 @@ import 'views/login_view.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(
-    url: 'https://pvbqnanubxxtordovpvo.supabase.co',
-    anonKey: 'sb_publishable_PpGWKCn5n5O4J4DUUDQ9mA_N7G1eq_v',
+    url: '',
+    anonKey: '',
   );
 
   runApp(const SoleCareApp());
